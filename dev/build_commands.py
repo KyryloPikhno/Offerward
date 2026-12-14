@@ -147,6 +147,46 @@ COMMANDS = [
         task=playbook("playbooks/08-outreach.md"),
     ),
     Command(
+        name="job-email-setup",
+        title="Email setup",
+        summary="Connect Gmail, write the email outreach policy, approve templates and attachments.",
+        when="Use when the person wants email outreach set up, Gmail connected, or the email policy changed.",
+        task=(
+            "Read `docs/email.md` and `playbooks/16-email-outreach.md` first.\n\n"
+            "1. Check what exists: `python3 tools/mailer.py status`, and whether a Gmail connector or tool is "
+            "available in this session.\n"
+            "2. Explain in their language the two ways in (the Gmail connector for reading; `tools/mailer.py` "
+            "for policy-checked sending with attachments), what each can and cannot do, and that autonomous "
+            "sending stays off until they enable the policy themselves.\n"
+            "3. Run `python3 tools/mailer.py init`, then fill `my/email/policy.json` with them: sender, limits, "
+            "allowed categories. Defaults stay conservative. Targeting (roles, locations, salary floor) stays "
+            "in `my/profile.md` and `my/strategy.md`, the one source of truth.\n"
+            "4. If they want sending from here, walk them through `docs/email.md` 'Connecting Gmail': they "
+            "create the Google OAuth client and run `python3 tools/mailer.py auth` themselves (rule 6: their "
+            "hands sign in, you never see the password or the code).\n"
+            "5. If they want any template sent without asking, adapt it from `templates/messages.md`, get their "
+            "yes on the exact wording, record it in the policy under `approved_templates` and in `my/rules.md`.\n"
+            "6. A CV to attach is approved with `python3 tools/mailer.py policy attach` only after their yes on "
+            "that exact file.\n"
+            "7. Finish with `python3 tools/mailer.py policy check` and a short summary of what is on, what is "
+            "off, and what sending will still ask them."
+        ),
+    ),
+    Command(
+        name="job-email-outreach",
+        title="Email outreach",
+        summary="Find companies and published addresses, write personalised emails, send under the policy, "
+        "follow up.",
+        when="Use when the person asks to email companies or recruiters, apply by email, or run the email "
+        "outreach loop.",
+        task=playbook(
+            "playbooks/16-email-outreach.md",
+            "If `my/email/policy.json` does not exist or `python3 tools/mailer.py status` shows no workspace, "
+            "offer `job-email-setup` first. Never guess an address, and never send without the approval the "
+            "playbook requires.",
+        ),
+    ),
+    Command(
         name="job-inbox",
         title="Process replies",
         summary="Go through replies and recruiter messages, update the tracker and draft the answers.",

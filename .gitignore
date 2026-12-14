@@ -62,6 +62,9 @@
 .env
 .env.*
 *.local.*
+credentials.json
+client_secret*.json
+token.json
 
 # Generated files and caches.
 /examples/demo/tracker/

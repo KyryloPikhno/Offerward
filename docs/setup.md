@@ -72,6 +72,8 @@ The connectors are not read-only: the tools can send and change things. The agen
 
 Other mail and calendar providers connect through an MCP server of their own. Read access is enough to start; the agent drafts and you send.
 
+For the email outreach channel — the agent sending applications and inquiries from your Gmail under limits you set, with your CV attached — see [email.md](email.md) or type `job-email-setup`. It uses its own narrow sign-in (read and send only, nothing else possible) and stays switched off until you enable it.
+
 To check mail works, ask the agent to find messages about interviews and say only how many there are. To check the calendar, ask what is on it next week.
 
 Without mail access, forward or paste what arrives.

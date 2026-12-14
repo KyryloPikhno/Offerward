@@ -26,6 +26,8 @@ The person may type `/job-cv` or `job-cv`, or say what they need in any language
 | `job-find` | `06-search.md` | The daily search: collect, filter, score, record |
 | `job-apply` | `07-apply.md` | Apply: read the forms, ask once, submit, confirm |
 | `job-outreach` | `08-outreach.md` | Referral requests, notes to recruiters, follow-ups |
+| `job-email-setup` | | Connect Gmail, write the email policy, approve templates and attachments (`docs/email.md`) |
+| `job-email-outreach` | `16-email-outreach.md` | Email channel: find companies and addresses, send under the policy, follow up |
 | `job-inbox` | `09-inbox.md` | Replies and recruiter messages: tracker and drafts |
 | `job-interview` | `10-interviews.md` | Interview preparation, mock interviews, debriefs |
 | `job-offer` | `11-offer.md` | Check, compare and negotiate offers; close the search |
@@ -66,6 +68,7 @@ Stages 1 to 5 take days, not weeks. Once the CV has no major problems and the an
 | `my/cv/` | CV files; `master.md` holds the verified facts |
 | `my/strategy.md`, `my/platforms.md`, `my/targets.md`, `my/search.json` | The plan, channels, target companies, scanner settings |
 | `my/tracker/` | Applications, events, outreach. Change it only through `tools/tracker.py` |
+| `my/email/` | Email policy, contacts with sources, outbox, audit log. Change it only through `tools/mailer.py`; the policy file and tokens are the person's |
 | `my/linkedin/`, `my/interviews/`, `my/offers/`, `my/reports/`, `my/log/` | Reviews, preparation, offers, weekly reports, daily logs |
 
 ## Rules you never break
@@ -126,6 +129,7 @@ Python 3.9 or newer, nothing to install; use `python` or `py` where `python3` is
 | `python3 tools/tracker.py` with `init`, `check`, `add`, `skip`, `apply`, `stage`, `close`, `followup`, `next`, `contact`, `due` | The tracker. Run `check <link>` before evaluating any vacancy; `--help` on each |
 | `python3 tools/metrics.py [--brief] [--html my/reports/dashboard.html]` | Numbers and diagnosis |
 | `python3 tools/scan.py` | Public vacancy feeds, filtered by `my/search.json` |
+| `python3 tools/mailer.py` with `status`, `contacts`, `queue`, `show`, `approve`, `send`, `verify`, `followup`, `bounces`, `suppress`, `search`, `read`, `log` | Email outreach through their Gmail, under `my/email/policy.json`. Every outgoing email goes through it, never through a connector's send tool: it enforces the policy, the approvals and the audit log (`playbooks/16-email-outreach.md`). `approve` only after their explicit yes on the exact text; `--help` on each |
 | `python3 tools/cv.py my/cv/master.md --pdf` | A clean one-column CV and its PDF, when their own design cannot be kept; `--accent` and `--font` take their colour and font |
 | `pdftotext file.pdf -`, `pdfinfo -url file.pdf` | The text of a PDF as software reads it, and where its links point, if installed; otherwise your own file reader |
 

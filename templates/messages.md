@@ -28,6 +28,18 @@ If they answer and seem open:
 
 > Thanks, that's helpful and it makes me more interested. If you'd be comfortable referring me, I'd be grateful; here's my CV and three lines you can paste. And if you'd rather not, no problem at all.
 
+## Application by email, when the posting asks for one
+
+Subject: `Application: {Role} — {Full name}`. The CV attached, nothing else unless asked.
+
+> Hello{, Name if named}, I'm applying for {Role} ({link or reference, if the posting gives one}). I'm a {role, level} with {years} years on {their core stack}; most recently {one result that matches their main need}. {One line on why this company, specific to them.} My CV is attached; I'm in {city}, {work format}, available from {date}. Happy to send anything else you need. {Full name}
+
+## Speculative application, no posting
+
+Subject: `{Role} — interested in working at {Company}`. Only to an address the company publishes for applications or careers questions.
+
+> Hello, I follow {Company}'s work on {specific thing: the product, a release, a post}. I'm a {role, level} with {years} years in {domain}: {one result, one line}. If you hire {role} in {market or format}, I'd be glad to be considered; my CV is attached. If there's nothing now, no reply needed — and thanks for {the specific thing} either way.
+
 ## After applying, to the recruiter or hiring manager
 
 > Hi {Name}, I applied for {Role} at {Company} today. The short version: {one result that matches their main need}. {One line on why this company, specific to them.} Happy to share anything that helps. {First name}
