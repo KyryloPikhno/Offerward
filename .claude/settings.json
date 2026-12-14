@@ -1,0 +1,61 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 tools/tracker.py:*)",
+      "Bash(python3 tools/metrics.py:*)",
+      "Bash(python3 tools/scan.py:*)",
+      "Bash(python3 tools/cv.py:*)",
+      "Bash(pdftotext:*)",
+      "Bash(pdfinfo:*)",
+      "Bash(pdffonts:*)",
+      "Bash(pdftohtml -xml -i -stdout:*)",
+      "Bash(node --version)",
+      "Bash(claude mcp list)",
+      "Read(~/.claude/skills/**)",
+      "Edit(/my/**)",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Bash(git add)",
+      "Bash(git add:*)",
+      "Bash(git commit)",
+      "Bash(git commit:*)",
+      "Bash(git push)",
+      "Bash(git push:*)",
+      "Bash(git tag)",
+      "Bash(git tag:*)",
+      "Bash(git stash)",
+      "Bash(git stash:*)",
+      "Bash(git reset)",
+      "Bash(git reset:*)",
+      "Bash(git rebase)",
+      "Bash(git rebase:*)",
+      "Bash(git merge)",
+      "Bash(git merge:*)",
+      "Bash(git cherry-pick)",
+      "Bash(git cherry-pick:*)",
+      "Bash(git pull)",
+      "Bash(git pull:*)",
+      "Bash(git config)",
+      "Bash(git config:*)",
+      "Bash(git remote)",
+      "Bash(git remote:*)",
+      "Bash(gh)",
+      "Bash(gh:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/block-git-writes.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

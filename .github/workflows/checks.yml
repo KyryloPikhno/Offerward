@@ -1,0 +1,42 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Python 3.9 (the oldest supported, and macOS's built-in one) has builds for Ubuntu 24.04, not for newer images.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run the tests
+        run: python -m unittest discover -s tests
+      - name: Build the demo and render every report format
+        run: |
+          python examples/build_demo.py
+          python tools/metrics.py --data examples/demo/tracker --out /tmp/report.md --html /tmp/report.html --json > /tmp/report.json
+          python tools/cv.py examples/demo/cv/master.md --out /tmp/cv.html
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # ruff-action publishes exact versions only, with no moving major tag.
+      - name: Lint
+        uses: astral-sh/ruff-action@v4.1.0
+      - name: Check formatting
+        uses: astral-sh/ruff-action@v4.1.0
+        with:
+          args: format --check

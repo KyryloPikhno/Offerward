@@ -1,0 +1,17 @@
+{
+  "_help": "Copy to my/search.json. Patterns are regular expressions, case does not matter. Put \\b around short words, as in \\bux\\b below: otherwise ux also matches benelux. Empty list = no filter.",
+  "title_any": ["product designer", "\\bux\\b", "ui/ux", "design lead"],
+  "title_none": ["intern", "junior", "graphic", "industrial", "instructional"],
+  "location_any": ["remote", "europe", "emea", "\\beu\\b", "worldwide", "anywhere", "spain", "madrid", "barcelona"],
+  "location_none": ["us only", "usa only", "united states only", "north america", "latam", "apac", "india"],
+  "max_age_days": 21,
+  "queries": ["designer"],
+  "feeds": ["remotive", "remoteok", "himalayas", "jobicy", "arbeitnow", "workingnomads"],
+  "boards": {
+    "greenhouse": ["gitlab", "figma"],
+    "lever": [],
+    "ashby": ["posthog", "linear"],
+    "smartrecruiters": [],
+    "recruitee": []
+  }
+}
