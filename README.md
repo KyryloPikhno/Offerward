@@ -172,10 +172,3 @@ You do not have to choose. Type `job-skills` and Offerward looks at your search 
 
 Offerward is a personal project, shared as it is. To adapt your own copy, start with [dev/README.md](dev/README.md).
 
-## Attribution and license
-
-Offerward is maintained by Kyrylo Pikhno and is an independent, Claude Code–exclusive adaptation of [Callback](https://github.com/maksymdonets/callback), an open-source job search agent released under the MIT license. The adaptation, its modifications and further development are Offerward's own; the upstream copyright notice is preserved in [LICENSE](LICENSE).
-
-MIT. See [LICENSE](LICENSE).
-
-Nothing here is legal, tax or immigration advice. Where a question needs a professional, the agent says so.

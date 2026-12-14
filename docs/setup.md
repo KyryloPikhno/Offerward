@@ -32,7 +32,9 @@ The agent drives **your own Chrome**, where you are already signed in. It never 
    Already in a session? Type `/exit` and start again with the command above.
 3. To have it on every time, type `/chrome` and choose to enable it by default.
 
-It needs a Claude plan (Pro, Max, Team or Enterprise) and sign-in with `/login`, not an API key. When the agent first opens a site, Chrome asks whether to allow it.
+It needs a Claude plan (Pro, Max, Team or Enterprise) and sign-in with `/login`, not an API key. The extension must be signed in to the same Claude account as Claude Code: `/status` shows the organization on both sides. When the agent first opens a site, Chrome asks whether to allow it.
+
+To check it works, type `/chrome`: it shows the extension as connected. Then ask the agent to open a page and tell you its title. If the browser tools stop answering in the middle of a session, the extension has gone idle: type `/chrome` and reconnect it. The connection also drops when Claude Code updates itself while Chrome stays open: quit Chrome fully and reopen it, and the extension reconnects on its own. If the extension is enabled in more than one Chrome profile, every profile connects and the agent asks which one to use before its first browser action; enabling it only in the profile you job-hunt with avoids the question.
 
 The repository's `.claude/settings.json` pre-approves the safe steps of a review (reading pages, the tools in `tools/`, `pdftotext`, `pdfinfo`, `pdffonts` and `pdftohtml -stdout`, read-only checks of installed add-ons, edits inside `my/`), so Claude Code does not stop to ask in the middle of one. Claude Code applies that list only after you have opened the folder once and accepted its trust prompt; in a folder never opened that way it ignores the list. See [privacy-and-safety.md](privacy-and-safety.md).
 
@@ -64,7 +66,13 @@ Avoid tools that ask for your LinkedIn password or session cookie, and tools tha
 
 With mail access the agent finds confirmations, rejections and recruiter messages, and drafts replies. With a calendar it books interviews with a preparation slot.
 
-Connect them through Claude Code's own connectors or an MCP server for your mail provider. Read access is enough to start; the agent drafts and you send. It asks before sending anything in any case.
+**Gmail and Google Calendar** connect through Claude's connectors, not through `claude mcp add` (they do not support local OAuth from Claude Code). Turn them on in your claude.ai settings under Connectors, sign in with your Google account there, then start a new Claude Code session: `/mcp` lists them. They ride on the same claude.ai sign-in as the browser, so an API key alone does not bring them in.
+
+The connectors are not read-only: the tools can send and change things. The agent's own rules still hold — it asks before sending anything, and no message goes out without your approval of the exact text. If you want a mailbox the agent cannot write to at all, use an MCP server for your provider that offers a read-only mode, and read the permissions on the Google consent screen before approving them.
+
+Other mail and calendar providers connect through an MCP server of their own. Read access is enough to start; the agent drafts and you send.
+
+To check mail works, ask the agent to find messages about interviews and say only how many there are. To check the calendar, ask what is on it next week.
 
 Without mail access, forward or paste what arrives.
 
