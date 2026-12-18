@@ -6,6 +6,7 @@ python3 -m unittest discover -s tests
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -32,6 +33,7 @@ class FakeGoogle:
         self.calls: list[tuple[str, str]] = []
         self.send_response: tuple[int, dict] | Exception = (200, {"id": "g-1", "threadId": "t-1"})
         self.searches: dict[str, list[dict]] = {}  # substring of the query -> message list
+        self.messages: dict[str, dict[str, str]] = {}  # gmail id -> its headers
 
     def __call__(self, url: str, data=None, headers=None, method: str = "GET"):
         self.calls.append((method, url))
@@ -48,6 +50,13 @@ class FakeGoogle:
                 if needle in query:
                     return 200, json.dumps({"messages": messages}).encode()
             return 200, b"{}"
+        if "/messages/" in url:
+            from urllib.parse import urlsplit
+
+            gmail_id = urlsplit(url).path.rsplit("/", 1)[-1]
+            if gmail_id in self.messages:
+                headers = [{"name": k, "value": v} for k, v in self.messages[gmail_id].items()]
+                return 200, json.dumps({"payload": {"headers": headers}, "threadId": "t-x"}).encode()
         raise AssertionError(f"unexpected network call: {method} {url}")
 
 
@@ -194,6 +203,12 @@ class TestValidation(MailerCase):
         self.assertIn("control character", text)
         code, text = self.add_contact(email="x@acme.example", name="Eve\nvil")
         self.assertEqual(code, 3)
+
+    def test_punctuation_placeholders_are_also_caught(self) -> None:
+        self.add_contact()
+        code, text = self.queue(body="Hello{, Name if named}, I would like to apply.")
+        self.assertEqual(code, 3)
+        self.assertIn("unfilled placeholder", text)
 
     def test_unfilled_template_placeholder_is_refused(self) -> None:
         self.add_contact()
@@ -448,6 +463,88 @@ class TestSending(MailerCase):
         self.assertNotEqual(new[0]["op_id"], op_id)
         self.assertNotEqual(new[0]["message_id"], old["message_id"])
 
+    def test_verify_finds_the_email_even_when_gmail_dropped_our_message_id(self) -> None:
+        # Gmail offers no idempotency key; if it did not keep or index our Message-ID, the
+        # recipient-and-subject fallback must still find the email rather than invite a resend.
+        op_id = self.approved_op()
+        self.google.send_response = socket.timeout("no answer")
+        self.run_cli(TODAY, "send", op_id)
+        self.age_attempt(op_id)
+        self.google.searches["rfc822msgid"] = []
+        self.google.searches["in:sent to:jobs@acme.example"] = [{"id": "g-7"}]
+        self.google.messages["g-7"] = {"Subject": "Application: Designer"}
+        self.run_cli(TODAY, "verify", op_id)
+        op = self.ops()[0]
+        self.assertEqual((op["state"], op["gmail_id"]), ("sent", "g-7"))
+
+    def test_verify_does_not_mistake_a_different_email_for_ours(self) -> None:
+        op_id = self.approved_op()
+        self.google.send_response = socket.timeout("no answer")
+        self.run_cli(TODAY, "send", op_id)
+        self.age_attempt(op_id)
+        self.google.searches["rfc822msgid"] = []
+        self.google.searches["in:sent to:jobs@acme.example"] = [{"id": "g-8"}]
+        self.google.messages["g-8"] = {"Subject": "Re: an old unrelated thread"}
+        _, text = self.run_cli(TODAY, "verify", op_id)
+        self.assertIn("Not sent", text)
+        self.assertEqual(self.ops()[0]["state"], "failed")
+
+    def test_verify_never_borrows_another_message_for_a_reply(self) -> None:
+        # Replies share the thread's "Re:" subject, so only the Message-ID can prove one of them.
+        code, text = self.queue(kind="reply", subject="Re: Application: Designer", body="Thanks; see attached.")
+        op_id = self.queued_id(text)
+        self.run_cli(TODAY, "approve", op_id)
+        self.google.send_response = socket.timeout("no answer")
+        self.run_cli(TODAY, "send", op_id)
+        self.age_attempt(op_id)
+        self.google.searches["rfc822msgid"] = []
+        self.google.searches["in:sent to:jobs@acme.example"] = [{"id": "g-5"}]
+        self.google.messages["g-5"] = {"Subject": "Re: Application: Designer"}
+        self.run_cli(TODAY, "verify", op_id)
+        self.assertEqual(mailer.load_op(self.email, op_id)["state"], "failed")
+
+    def test_windows_never_probes_a_lock_with_a_kill_signal(self) -> None:
+        # os.kill(pid, 0) on Windows terminates the target, so there the holder is never probed:
+        # even a dead holder's lock stands until the person removes the file themselves.
+        op_id = self.approved_op()
+        self.addCleanup(setattr, mailer.Lock, "probe_with_kill", mailer.Lock.probe_with_kill)
+        mailer.Lock.probe_with_kill = False
+        mailer.write_json(self.email / ".lock", {"pid": 99999999, "started": mailer.now_stamp()})
+        code, text = self.run_cli(TODAY, "send", op_id)
+        self.assertEqual(code, 1)
+        self.assertIn("Another send is running", text)
+        self.assertEqual(self.ops()[0]["state"], "queued")
+
+    def test_requeue_reruns_the_queue_gate(self) -> None:
+        code, text = self.queue()
+        first = self.queued_id(text)
+        self.run_cli(TODAY, "cancel", first)
+        second = self.approved_op()  # same recipient; allowed only because the first is canceled
+        self.run_cli(TODAY, "send", second)
+        code, text = self.run_cli(TODAY, "requeue", first)
+        self.assertEqual(code, 1)
+        self.assertIn("one thread per person", text)
+        self.assertEqual(sorted(op["state"] for op in self.ops()), ["canceled", "sent"])
+
+    def test_a_canceled_email_comes_back_unapproved(self) -> None:
+        op_id = self.approved_op()
+        self.run_cli(TODAY, "cancel", op_id)
+        code, text = self.run_cli(TODAY, "requeue", op_id)
+        self.assertEqual(code, 0, text)
+        self.assertIn("fresh approval", text)
+        requeued = [op for op in self.ops() if op["state"] == "queued"]
+        self.assertEqual(requeued[0]["approved"], "")
+
+    def test_the_tracker_mirror_is_idempotent(self) -> None:
+        self.tracker_cli(TODAY, "add", "--company", "Acme", "--role", "Designer",
+                         "--url", "https://acme.example/jobs/1", "--source", "test")  # fmt: skip
+        op_id = self.approved_op(app="A001")
+        self.run_cli(TODAY, "send", op_id)
+        note = mailer.record_in_tracker(mailer.load_op(self.email, op_id))
+        self.assertEqual(note, "already in the tracker")
+        outreach = tracker.read_csv(self.trk / "outreach.csv", tracker.OUTREACH_FIELDS)
+        self.assertEqual(len(outreach), 1)
+
     def test_connection_refused_fails_safely(self) -> None:
         op_id = self.approved_op()
         self.google.send_response = ConnectionRefusedError("down")
@@ -546,6 +643,21 @@ class TestAttachments(MailerCase):
         self.assertIn("checksum mismatch", text)
         self.assertNotEqual(self.ops()[0]["state"], "sent")
 
+    def test_a_traversal_path_in_the_policy_cannot_escape_my(self) -> None:
+        # Only `policy attach` writes entries in normal use, but a hand-written entry whose
+        # path climbs out of my/ with .. must still be caught at send time.
+        outside = Path(self._tmp.name) / "smuggled.pdf"
+        outside.write_bytes(PDF_BYTES)
+        sneaky = str(self.my / "cv" / ".." / ".." / "smuggled.pdf")
+        policy = mailer.read_json(self.email / "policy.json")
+        policy["attachments"] = {"cv-main": {"path": sneaky, "sha256": hashlib.sha256(PDF_BYTES).hexdigest()}}
+        mailer.write_json(self.email / "policy.json", policy)
+        op_id = self.queued_id(self.queue(attach="cv-main")[1])
+        self.run_cli(TODAY, "approve", op_id)
+        _, text = self.run_cli(TODAY, "send", op_id)
+        self.assertIn("outside my/", text)
+        self.assertNotEqual(self.ops()[0]["state"], "sent")
+
     def test_files_outside_my_or_not_pdf_are_refused(self) -> None:
         outside = Path(self._tmp.name) / "elsewhere.pdf"
         outside.write_bytes(PDF_BYTES)
@@ -616,6 +728,39 @@ class TestFollowUps(MailerCase):
         self.run_cli(TODAY, "suppress", "add", "jobs@acme.example", "--reason", "rejected us")
         _, text = self.run_cli("2026-01-20", "followup", "due")
         self.assertIn("No follow-ups are due", text)
+
+    def queue_followup(self, day: str = "2026-01-20") -> str:
+        code, text = self.run_cli(
+            day, "queue", "--follow-up-of", self.op_id, "--body", "Still interested in Designer.",
+            "--no-reply-checked", "checked", "--template", "tpl-follow",
+        )  # fmt: skip
+        self.assertEqual(code, 0, text)
+        return self.queued_id(text)
+
+    def test_the_ceiling_also_holds_at_send_time(self) -> None:
+        # Both pass the queue gate while followups_sent is still 0; the send gate must stop the second.
+        first, second = self.queue_followup(), self.queue_followup()
+        _, text = self.run_cli("2026-01-20", "send", "--due")
+        states = sorted(mailer.load_op(self.email, op)["state"] for op in (first, second))
+        self.assertEqual(states, ["queued", "sent"])
+        self.assertIn("the policy allows 1 follow-up", text)
+        self.assertEqual(mailer.load_op(self.email, self.op_id)["followups_sent"], 1)
+
+    def test_a_reply_between_queue_and_send_stops_the_follow_up(self) -> None:
+        follow = self.queue_followup()
+        self.run_cli("2026-01-21", "replied", self.op_id)
+        _, text = self.run_cli("2026-01-21", "send", follow)
+        self.assertIn("replied", text)
+        self.assertEqual(mailer.load_op(self.email, follow)["state"], "queued")
+
+    def test_verify_confirming_a_follow_up_counts_it_on_the_parent(self) -> None:
+        follow = self.queue_followup()
+        self.google.send_response = socket.timeout("no answer")
+        self.run_cli("2026-01-20", "send", follow)
+        self.google.searches["rfc822msgid"] = [{"id": "g-6"}]
+        self.run_cli("2026-01-20", "verify", follow)
+        self.assertEqual(mailer.load_op(self.email, follow)["state"], "sent")
+        self.assertEqual(mailer.load_op(self.email, self.op_id)["followups_sent"], 1)
 
 
 class TestBounces(MailerCase):

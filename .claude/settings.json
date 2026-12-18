@@ -32,6 +32,9 @@
       "WebSearch",
       "WebFetch"
     ],
+    "ask": [
+      "Edit(/my/email/**)"
+    ],
     "deny": [
       "Bash(git add)",
       "Bash(git add:*)",

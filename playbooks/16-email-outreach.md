@@ -28,7 +28,7 @@ python3 tools/mailer.py contacts add --email careers@acme.example --company "Acm
 
 Categories: `careers`, `recruiting`, `hr`, `talent`, `posting` (the posting says to apply there), `general` (info@, allowed only if the policy says so), `personal` (an individual's address, off by default). The source link is required: it is the proof the address was published and the message is relevant to it — which is also what Canada's anti-spam law asks a sender to keep.
 
-Never: pattern-guessed addresses (first.last@), addresses from harvester or "email finder" sites, scraped lists, anything behind a login, personal addresses the person did not publish for this purpose. If a page says "no unsolicited email", suppress the domain and move on:
+Never: pattern-guessed addresses (first.last@), addresses from harvester or "email finder" sites, third-party directories (consent can only come from a page the company or person published themselves), scraped lists, anything behind a login, personal addresses the person did not publish for this purpose. If a page says "no unsolicited email", suppress the domain and move on:
 
 ```bash
 python3 tools/mailer.py suppress add acme.example --reason "site asks for no unsolicited email" --source "https://acme.example/contact"
@@ -49,11 +49,11 @@ From `templates/messages.md` ("Before applying, to the recruiter", "Specialist r
 
 ## 4. Queue, approve, send
 
-Queue each draft; the tool runs every check (policy, duplicates, suppressions, limits, placeholders, injection):
+Queue each draft; the tool runs every check (policy, duplicates, suppressions, limits, placeholders, injection). Draft files live in `my/drafts/`, never inside `my/email/`: that folder holds the person's approvals and the audit trail, and hand edits there rightly stop to ask.
 
 ```bash
 python3 tools/mailer.py queue --kind application --to careers@acme.example --company "Acme" \
-  --subject "Application: Front-End Engineer — {their name}" --body-file my/email/drafts/acme.txt \
+  --subject "Application: Front-End Engineer" --body-file my/drafts/acme.txt \
   --attach cv-main --app A012 --source "https://acme.example/jobs/12"
 ```
 

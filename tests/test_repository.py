@@ -142,6 +142,12 @@ class TestEmailProtection(unittest.TestCase):
             with self.subTest(command=harmless):
                 self.assertTrue(any(f"mailer.py {harmless}" in entry for entry in allow))
 
+    def test_hand_edits_of_the_email_workspace_always_prompt(self) -> None:
+        # The policy carries the person's approvals and log.csv is the audit trail, so a direct
+        # file edit must never ride the broad Edit(/my/**) allow. Ask rules are evaluated before
+        # allow rules whatever their specificity, and Edit rules also govern the Write tool.
+        self.assertIn("Edit(/my/email/**)", self.settings()["permissions"].get("ask", []))
+
 
 class TestGitProtection(unittest.TestCase):
     """The owner commits by hand: settings deny the git write commands and a hook catches wrapped forms."""

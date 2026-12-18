@@ -12,10 +12,12 @@ Everything lives in my/email/ (git-ignored):
     log.csv            append-only audit of every send attempt and result
 
 The flow: `contacts add` records a published address with its source, `queue`
-drafts an operation and runs every policy check, `send` delivers exactly once,
-`verify` settles uncertain sends before any retry, `followup due` lists what
-may be nudged, `bounces` finds delivery failures. Nothing is ever deleted or
-changed in the mailbox: the tool only asks Google for read and send rights.
+drafts an operation and runs every policy check, `send` attempts each email at
+most once, `verify` settles uncertain sends by asking Gmail before any retry
+(Gmail offers no true idempotency, so the guarantee is: never resent without
+evidence), `followup due` lists what may be nudged, `bounces` finds delivery
+failures. Nothing is ever deleted or changed in the mailbox: the tool only
+asks Google for read and send rights.
 
     python3 tools/mailer.py init
     python3 tools/mailer.py auth
@@ -103,7 +105,8 @@ DEFAULT_POLICY = {
 }
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
-PLACEHOLDER = re.compile(r"\{[A-Za-z][^{}]{0,60}\}")
+# Any braced run is a placeholder, letter-leading or not: templates ship "{, Name if named}" too.
+PLACEHOLDER = re.compile(r"\{[^{}\n]{1,61}\}")
 CONTROL_CHARS = re.compile(r"[\r\n\t\x00-\x1f\x7f]")
 FREEMAIL = frozenset({
     "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com",
@@ -394,6 +397,9 @@ def op_line(op: dict) -> str:
 class Lock:
     """One send operation at a time. Taken exclusively, released only when its holder is dead."""
 
+    # On Windows os.kill(pid, 0) is TerminateProcess, so probing would kill the other sender.
+    probe_with_kill = os.name != "nt"
+
     def __init__(self, folder: Path) -> None:
         self.path = folder / ".lock"
 
@@ -423,10 +429,12 @@ class Lock:
         with contextlib.suppress(OSError):
             self.path.unlink()
 
-    @staticmethod
-    def _alive(pid) -> bool:
+    @classmethod
+    def _alive(cls, pid) -> bool:
         if not isinstance(pid, int) or pid <= 0:
             return False
+        if not cls.probe_with_kill:
+            return True  # never probe: the person removes a dead holder's lock file by hand
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -511,7 +519,11 @@ def fresh_access_token(folder: Path) -> str:
         "refresh_token": token.get("refresh_token", ""),
         "grant_type": "refresh_token",
     }).encode()  # fmt: skip
-    status, body = classified_http(TOKEN_URL, data=form, method="POST")
+    try:
+        status, body = classified_http(TOKEN_URL, data=form, method="POST")
+    except (SendNeverLeft, SendUncertain):
+        # Refreshing a token sends no mail, so a network failure here is always safe to retry.
+        sys.exit("Could not reach Google to refresh the sign-in; check the network and try again.")
     answer = json.loads(body or b"{}")
     if status != 200 or "access_token" not in answer:
         hint = ""
@@ -583,8 +595,9 @@ def attachment_entry(policy: dict, key: str) -> tuple[Path, bytes]:
     entry = (policy.get("attachments") or {}).get(key)
     if not entry:
         refuse(f'No approved attachment "{key}" in the policy. The person approves files with `policy attach`.')
-    path = (ROOT / entry["path"]).resolve() if not Path(entry["path"]).is_absolute() else Path(entry["path"])
-    if my_dir() not in path.parents:
+    stored = Path(entry["path"])
+    path = (stored if stored.is_absolute() else ROOT / stored).resolve()  # resolve() unwraps .. and symlinks
+    if my_dir().resolve() not in path.parents:
         refuse(f"Attachment {path} is outside my/; only files in my/ can be sent.")
     if path.suffix.lower() != ".pdf":
         refuse(f"Attachment {path.name} is not a PDF; only PDF attachments are sent.")
@@ -665,7 +678,10 @@ def deliver(folder: Path, op: dict, policy: dict) -> dict:
 
 
 def record_in_tracker(op: dict) -> str:
-    """Mirror a confirmed send into the shared tracker, so one report covers every channel."""
+    """Mirror a confirmed send into the shared tracker, so one report covers every channel.
+
+    Safe to call twice for one operation: the op id in the notes marks what is already there.
+    """
     folder = tracker_dir()
     if not (folder / "applications.csv").exists():
         return "tracker not initialised; nothing recorded there"
@@ -673,6 +689,8 @@ def record_in_tracker(op: dict) -> str:
         op["kind"], "follow-up"
     )
     messages = T.read_csv(folder / "outreach.csv", T.OUTREACH_FIELDS)
+    if any(message["notes"].startswith(op["op_id"]) for message in messages):
+        return "already in the tracker"
     messages.append({
         "date": T.today(), "app_id": op.get("app_id", ""), "company": op["company"],
         "person": op.get("recipient_name") or op["recipient"], "person_role": op.get("recipient_role", ""),
@@ -691,6 +709,16 @@ def record_in_tracker(op: dict) -> str:
                 T.log_event(folder, row["id"], "email", f"{op['kind']} {op['op_id']} to {op['recipient']}")
                 break
     return "recorded in the tracker"
+
+
+def note_followup_sent(folder: Path, op: dict) -> None:
+    """Count a confirmed follow-up on its parent, wherever the confirmation came from."""
+    if not op.get("follow_up_of"):
+        return
+    parent = load_op(folder, op["follow_up_of"])
+    parent["followups_sent"] = int(parent.get("followups_sent", 0)) + 1
+    parent["last_followup"] = T.today()
+    save_op(folder, parent)
 
 
 def mark_contact(folder: Path, recipient: str, status: str) -> None:
@@ -1168,6 +1196,17 @@ def send_checks(folder: Path, policy: dict, op: dict) -> str | None:
     reason = suppressed(folder, op["recipient"])
     if reason:
         return f"the recipient asked not to be contacted ({reason})"
+    if op.get("follow_up_of"):
+        # The queue checked these too, but the world moves between queue and send: a reply
+        # lands, a bounce is found, or another follow-up to the same parent goes out first.
+        parent = load_op(folder, op["follow_up_of"])
+        maximum = int((policy.get("followup") or {}).get("max", 1))
+        if parent.get("replied"):
+            return f"they replied on {parent['replied']}; answer that instead of a follow-up"
+        if parent.get("delivery") == "bounced":
+            return "the original email bounced; nothing more goes to that address"
+        if int(parent.get("followups_sent", 0)) >= maximum:
+            return f"the policy allows {maximum} follow-up(s) to one email and they were already sent"
     token = load_token(folder)
     if token.get("account_email") and token["account_email"] != policy["sender_email"].lower():
         return (
@@ -1194,27 +1233,53 @@ def cmd_send(args: argparse.Namespace) -> None:
                 print(f"Not sent {op_id}: {reason}")
                 continue
             # First contact only: the mailbox remembers emails sent by hand before this tool.
-            if op["kind"] not in ("follow-up", "reply") and has_scope(load_token(folder), SCOPE_READ):
-                if search_ids(folder, f"in:sent to:{op['recipient']}", limit=1):
-                    print(
-                        f"Not sent {op_id}: the mailbox already has sent mail to {op['recipient']}. "
-                        "Read that thread first; cancel this, or follow up on the old one instead."
-                    )
-                    continue
+            first_contact = op["kind"] not in ("follow-up", "reply")
+            if (
+                first_contact
+                and has_scope(load_token(folder), SCOPE_READ)
+                and search_ids(folder, f"in:sent to:{op['recipient']}", limit=1)
+            ):
+                print(
+                    f"Not sent {op_id}: the mailbox already has sent mail to {op['recipient']}. "
+                    "Read that thread first; cancel this, or follow up on the old one instead."
+                )
+                continue
             op = deliver(folder, op, policy)
             if op["state"] == SENT:
                 mark_contact(folder, op["recipient"], "contacted")
                 note = record_in_tracker(op)
-                if op.get("follow_up_of"):
-                    parent = load_op(folder, op["follow_up_of"])
-                    parent["followups_sent"] = int(parent.get("followups_sent", 0)) + 1
-                    parent["last_followup"] = T.today()
-                    save_op(folder, parent)
+                note_followup_sent(folder, op)
                 print(f"Sent     {op_line(op)}  ({note})")
             else:
                 print(f"{op['state'].capitalize():<8} {op['op_id']}: {op['error']}")
     remaining = policy.get("daily_send_limit", 5) - sent_today(folder)
     print(f"{max(remaining, 0)} of today's {policy.get('daily_send_limit', 5)} sends remain.")
+
+
+def find_in_sent(folder: Path, op: dict) -> str:
+    """The Gmail id of this operation's message in Sent, or an empty string.
+
+    First by our own Message-ID; if Gmail did not keep or index it, by recipient and
+    date with the subject compared literally, so absence of the id alone can never
+    turn into a duplicate send. Follow-ups and replies share a thread's "Re:" subject
+    with their neighbours, so for those only the Message-ID counts as proof.
+    """
+    found = search_ids(folder, f"in:sent rfc822msgid:{op['message_id'].strip('<>')}", limit=1)
+    if found:
+        return found[0].get("id", "")
+    if op["kind"] in ("follow-up", "reply"):
+        return ""
+    claimed = {other.get("gmail_id") for other in list_ops(folder) if other["op_id"] != op["op_id"]}
+    attempt = T.parse_date((op.get("last_attempt") or op.get("created", ""))[:10])
+    since = (attempt - dt.timedelta(days=1)).strftime("%Y/%m/%d") if attempt else ""
+    query = f"in:sent to:{op['recipient']}" + (f" after:{since}" if since else "")
+    for item in search_ids(folder, query, limit=5):
+        if item.get("id") in claimed:
+            continue  # that message already belongs to another operation
+        headers = message_headers(folder, item["id"])
+        if headers.get("subject", "").strip() == op["subject"].strip():
+            return item.get("id", "")
+    return ""
 
 
 def cmd_verify(args: argparse.Namespace) -> None:
@@ -1226,32 +1291,34 @@ def cmd_verify(args: argparse.Namespace) -> None:
         print("Nothing is uncertain.")
         return
     require_read_scope(folder, "verify")
-    for op in ops:
-        if op["state"] not in (UNCERTAIN, SENDING):
-            print(f"{op['op_id']} is {op['state']}; nothing to verify.")
-            continue
-        message_id = op["message_id"].strip("<>")
-        found = search_ids(folder, f"in:sent rfc822msgid:{message_id}", limit=1)
-        if found:
-            op.update(state=SENT, sent_at=op.get("sent_at") or T.today(), gmail_id=found[0].get("id", ""), error="")
+    with Lock(folder):  # the same lock as send: a verdict must never race a delivery
+        for op in ops:
+            op = load_op(folder, op["op_id"])  # re-read under the lock
+            if op["state"] not in (UNCERTAIN, SENDING):
+                print(f"{op['op_id']} is {op['state']}; nothing to verify.")
+                continue
+            gmail_id = find_in_sent(folder, op)
+            if gmail_id:
+                op.update(state=SENT, sent_at=op.get("sent_at") or T.today(), gmail_id=gmail_id, error="")
+                save_op(folder, op)
+                append_log(folder, op, SENT, "confirmed by verify")
+                mark_contact(folder, op["recipient"], "contacted")
+                note = record_in_tracker(op)
+                note_followup_sent(folder, op)
+                print(f"Sent after all: {op['op_id']} ({note})")
+                continue
+            # Absence proves nothing while the attempt is fresh: the request may still be in
+            # flight, and Gmail's search index lags. Concluding "not sent" too early is how an
+            # email gets sent twice, so wait before treating an empty search as the answer.
+            age = minutes_since(op.get("last_attempt") or op.get("created", ""))
+            if age is not None and age < VERIFY_WAIT_MINUTES:
+                print(f"{op['op_id']}: the attempt is only {age:.0f} minute(s) old and the Sent search can lag; "
+                      f"still uncertain. Verify again after {VERIFY_WAIT_MINUTES} minutes.")  # fmt: skip
+                continue
+            op.update(state=FAILED, error="verify found nothing in Sent; it may be re-queued")
             save_op(folder, op)
-            append_log(folder, op, SENT, "confirmed by verify")
-            mark_contact(folder, op["recipient"], "contacted")
-            note = record_in_tracker(op)
-            print(f"Sent after all: {op['op_id']} ({note})")
-            continue
-        # Absence proves nothing while the attempt is fresh: the request may still be in
-        # flight, and Gmail's search index lags. Concluding "not sent" too early is how an
-        # email gets sent twice, so wait before treating an empty search as the answer.
-        age = minutes_since(op.get("last_attempt") or op.get("created", ""))
-        if age is not None and age < VERIFY_WAIT_MINUTES:
-            print(f"{op['op_id']}: the attempt is only {age:.0f} minute(s) old and the Sent search can lag; "
-                  f"still uncertain. Verify again after {VERIFY_WAIT_MINUTES} minutes.")  # fmt: skip
-            continue
-        op.update(state=FAILED, error="verify found nothing in Sent; it may be re-queued")
-        save_op(folder, op)
-        append_log(folder, op, "verified-not-sent", "not in Sent")
-        print(f"Not sent: {op['op_id']}. Queue it again if it should still go (`requeue {op['op_id']}`).")
+            append_log(folder, op, "verified-not-sent", "not in Sent")
+            print(f"Not sent: {op['op_id']}. Queue it again if it should still go (`requeue {op['op_id']}`).")
 
 
 def cmd_requeue(args: argparse.Namespace) -> None:
@@ -1264,10 +1331,17 @@ def cmd_requeue(args: argparse.Namespace) -> None:
     op.update(op_id=new_op_id(), created=now_stamp(), state=QUEUED, error="", gmail_id="", sent_at="")
     domain = email_domain(policy.get("sender_email", "")) or None
     op["message_id"] = make_msgid(op["op_id"], domain=domain)
-    op["approved"] = old.get("approved", "")
+    # The world may have changed since the original was queued, so the full queue gate runs again.
+    reasons = queue_refusals(folder, policy, op, force=False)
+    if reasons:
+        sys.exit("Not re-queued: " + "; ".join(reasons))
+    op["approved"] = "" if old["state"] == CANCELED else old.get("approved", "")
     save_op(folder, op)
     append_log(folder, op, QUEUED, f"re-queued from {old['op_id']}")
-    print(f"Queued   {op_line(op)}  (new id; the old one stays {old['state']})")
+    note = f"new id; the old one stays {old['state']}"
+    if old["state"] == CANCELED and old.get("approved"):
+        note += "; it was withdrawn once, so it needs a fresh approval"
+    print(f"Queued   {op_line(op)}  ({note})")
 
 
 # ---------- commands: after the send ----------
@@ -1303,6 +1377,7 @@ def cmd_followup(args: argparse.Namespace) -> None:
         else:
             held.append((op, f"silent {quiet} days; check the mailbox for a reply before queueing"))
     if args.json:
+
         def brief(items):
             keys = ("op_id", "company", "recipient")
             return [{**{key: o[key] for key in keys}, "why": w} for o, w in items]

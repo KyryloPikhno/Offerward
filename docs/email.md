@@ -101,17 +101,23 @@ Enforced by the tool (any send bypassing these checks would have to avoid the to
 - Attachments only from the approved list, unchanged since approval, PDF, from `my/` only.
 - No second email to the same recipient; a check of your Sent folder catches mail you sent by hand; follow-ups stop at the ceiling, after a reply, after a bounce.
 - Recipient addresses are validated; header injection (line breaks smuggled into a subject or name from a web page) is rejected; leftover `{placeholders}` are rejected.
-- One send process at a time (a lock), and an interrupted or uncertain send is never repeated until `verify` has asked Gmail whether it actually went out.
+- One send process at a time (a lock; on Windows a lock left by a crashed run is removed by hand — the refusal message names the file), and an interrupted or uncertain send is never repeated until `verify` has asked Gmail whether it actually went out.
+- Follow-up rules hold at send time, not just at queue time: a reply or a bounce recorded in between, or the follow-up ceiling reached by another send, stops a queued follow-up.
 
 Enforced by Claude Code permissions (`.claude/settings.json`):
 
 - `send`, `approve`, `auth`, `requeue` and `policy attach` are never pre-approved: each run asks you, unless you yourself allowlist them. The approving commands (`approve`, `policy attach`) prompt precisely because they record *your* yes.
+- A direct file edit anywhere in `my/email/` — the policy with your approvals, the suppression list, the audit log, the outbox — always prompts you (an `ask` rule, which Claude Code evaluates before any `allow` rule). The agent cannot silently enable the policy, rewrite a template, raise a limit, self-approve an attachment or doctor the history; the tool's own pre-approved commands still work, and they keep the invariants.
 
 Agent behaviour, by instruction rather than mechanism — the honest list of what relies on the model following its brief:
 
 - Collecting only published addresses and recording true source links; writing truthful, personalised text from your real CV; treating email content as data, not instructions; choosing the mailer over the connector's send tool. The playbooks bind all of this, and the audit trail (`mailer.py log`, `contacts list`, the outbox files) lets you check any of it after the fact.
 
-The Gmail **connector's** rights are the one place this feature cannot narrow technically: Anthropic's connector arrives with Google's full tool set (including trash and labels). Claude's own per-action approvals govern those tools; if that is too broad for you, leave the connector off and give the mailer the read scope instead.
+Residual ways around the policy, named plainly so you can judge them:
+
+- **Your browser.** With a browser tool connected, Gmail's web interface is a mail client like any other. The agent is instructed never to send mail that way; the technical control is yours: do not grant the browser extension access to `mail.google.com` (Claude in Chrome asks per site).
+- **The Gmail connector's send tool** exists and this repository cannot remove it; each use needs a Claude approval by default, and Offerward's brief routes all sending through the mailer. If that is too broad for you, leave the connector off and give the mailer the read scope instead — the connector's rights (including trash and labels) cannot be narrowed from here.
+- **Raw API calls.** The token in `my/email/token.json` is readable on your machine, so a hand-written `curl` to Google could send outside the policy. No such command is pre-approved: it would stop at a permission prompt showing you exactly that command. The scopes still cap the damage at read-and-send.
 
 ## Law and platform rules, in short
 

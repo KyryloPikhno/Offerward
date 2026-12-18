@@ -175,8 +175,7 @@ COMMANDS = [
     Command(
         name="job-email-outreach",
         title="Email outreach",
-        summary="Find companies and published addresses, write personalised emails, send under the policy, "
-        "follow up.",
+        summary="Find companies and published addresses, write personalised emails, send under the policy, follow up.",
         when="Use when the person asks to email companies or recruiters, apply by email, or run the email "
         "outreach loop.",
         task=playbook(
