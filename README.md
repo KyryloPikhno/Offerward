@@ -48,6 +48,7 @@ Examples of how people use it:
 | Daily search | New vacancies found, filtered, scored and recorded, including the ones skipped and why |
 | Applications | Forms read first, your questions asked in one message, answers written from your real experience, submission confirmed and logged |
 | Outreach | Before each strong application: the recruiter, people on the team, anyone you know there. A draft for each, a referral request where it fits, follow-ups on time |
+| Email outreach | A whole email channel through your own Gmail: companies found and ranked, only published addresses (each recorded with its source page), personalised emails with your approved CV attached, sending under a policy you control — disabled by default, with daily limits, duplicate protection, bounce handling and an audit log ([docs/email.md](docs/email.md)) |
 | Chances | An honest verdict for one vacancy or the whole search: demand, fit, what your limits cost, what would raise the odds |
 | Inbox | Replies sorted, the tracker updated, answers drafted, calls scheduled |
 | Interviews | Company research, likely questions, your stories, mock interviews, a debrief after each one |
@@ -72,6 +73,8 @@ Type a command as a Claude Code slash command, or just say what you need in your
 | `job-find` | Run the daily search: collect new vacancies, filter, score and record every decision |
 | `job-apply` | Apply to a vacancy or to the shortlist: read the forms, ask once, submit, confirm, record |
 | `job-outreach` | Find the right person and draft a referral request, a note to a recruiter or a follow-up |
+| `job-email-setup` | Connect Gmail, write the email outreach policy, approve templates and attachments |
+| `job-email-outreach` | Find companies and published addresses, write personalised emails, send under the policy, follow up |
 | `job-inbox` | Go through replies and recruiter messages, update the tracker and draft the answers |
 | `job-interview` | Prepare for an interview, run a mock interview, or debrief after one |
 | `job-offer` | Check an offer, compare the options, prepare the negotiation and close the search |

@@ -100,6 +100,55 @@ class TestReferences(unittest.TestCase):
                     self.assertNotIn(path.name.upper(), {name.upper() for name in INSTRUCTION_FILES})
 
 
+class TestEmailProtection(unittest.TestCase):
+    """The email feature's technical guarantees: secrets stay out of git, sending is never pre-approved."""
+
+    def settings(self) -> dict:
+        return json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+
+    def git_ignores(self, path: str) -> bool:
+        result = subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT, capture_output=True)
+        return result.returncode == 0
+
+    def test_tokens_policy_and_outbox_are_never_tracked(self) -> None:
+        private = (
+            "my/email/policy.json",
+            "my/email/credentials.json",
+            "my/email/token.json",
+            "my/email/contacts.csv",
+            "my/email/log.csv",
+            "my/email/outbox/e-20260101-abc123.json",
+            "credentials.json",
+            "client_secret_12345.json",
+            "token.json",
+        )
+        for path in private:
+            with self.subTest(path=path):
+                self.assertTrue(self.git_ignores(path), f"{path} must be git-ignored")
+        self.assertFalse(self.git_ignores("tools/mailer.py"))
+        self.assertFalse(self.git_ignores("tests/test_mailer.py"))
+
+    def test_sending_and_signing_in_are_never_pre_approved(self) -> None:
+        # `policy attach` records the person's approval of a file, so it must prompt too.
+        allow = self.settings()["permissions"]["allow"]
+        for sensitive in ("send", "approve", "auth", "requeue", "policy attach", "policy:"):
+            for entry in allow:
+                with self.subTest(entry=entry, sensitive=sensitive):
+                    self.assertNotIn(f"mailer.py {sensitive}", entry)
+
+    def test_the_harmless_mailer_commands_are_pre_approved(self) -> None:
+        allow = self.settings()["permissions"]["allow"]
+        for harmless in ("status", "policy", "contacts", "queue", "followup", "search", "log"):
+            with self.subTest(command=harmless):
+                self.assertTrue(any(f"mailer.py {harmless}" in entry for entry in allow))
+
+    def test_hand_edits_of_the_email_workspace_always_prompt(self) -> None:
+        # The policy carries the person's approvals and log.csv is the audit trail, so a direct
+        # file edit must never ride the broad Edit(/my/**) allow. Ask rules are evaluated before
+        # allow rules whatever their specificity, and Edit rules also govern the Write tool.
+        self.assertIn("Edit(/my/email/**)", self.settings()["permissions"].get("ask", []))
+
+
 class TestGitProtection(unittest.TestCase):
     """The owner commits by hand: settings deny the git write commands and a hook catches wrapped forms."""
 

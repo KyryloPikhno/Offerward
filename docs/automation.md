@@ -75,7 +75,7 @@ job-status
 
 ## Keeping it safe
 
-- **Limits.** The defaults are 10 applications, 10 messages and 15 connection requests a day. Lower is fine. Higher gets accounts restricted and helps nobody: ten precise applications beat a hundred.
+- **Limits.** The defaults are 10 applications, 10 messages and 15 connection requests a day. Lower is fine. Higher gets accounts restricted and helps nobody: ten precise applications beat a hundred. Email outreach has its own, stricter limits in `my/email/policy.json` ([email.md](email.md)), and its sending stays off until you enable it there.
 - **Platforms watch for automation.** The agent reads pages one at a time and stops on any warning, verification step or CAPTCHA. If a platform asks you to verify, do it yourself and let the agent rest on that platform for the day. The risk to your account is yours; decide per platform whether the agent may act there or only read.
 - **Messages.** Only templates you approved go out by themselves, each with a line written for that person. Every message sent is quoted in the report.
 - **Mistakes.** At level 2, read the report every day for the first weeks. If something went out wrong, tell the agent; it records the rule and, if needed, drafts a correction to the recruiter.

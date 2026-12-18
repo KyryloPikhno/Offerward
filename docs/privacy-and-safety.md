@@ -22,7 +22,7 @@ If you want a backup under version control, use a separate **private** repositor
 
 **To employers and platforms.** Only what you approve: applications, messages, profile edits.
 
-**From the tools.** `tracker.py`, `metrics.py` and `cv.py` make no network calls. `scan.py` downloads public vacancy lists and sends nothing about you; the request names the tool and nothing else.
+**From the tools.** `tracker.py`, `metrics.py` and `cv.py` make no network calls. `scan.py` downloads public vacancy lists and sends nothing about you; the request names the tool and nothing else. `mailer.py` talks only to Google, from your machine, with a sign-in limited to reading and sending your own mail; it cannot delete or change anything in your account, sends nothing until you enable its policy, and keeps its audit log locally ([email.md](email.md)).
 
 There is no telemetry, no account and no server belonging to this project.
 
